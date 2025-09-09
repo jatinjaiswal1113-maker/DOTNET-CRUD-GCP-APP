@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dotnet-crud-api
+  labels:
+    app: dotnet-crud-api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: dotnet-crud-api
+  template:
+    metadata:
+      labels:
+        app: dotnet-crud-api
+    spec:
+      containers:
+      - name: dotnet-crud-api
+        image: gcr.io/YOUR_PROJECT_ID/dotnet-crud-api:latest
+        ports:
+        - containerPort: 80
+        env:
+        - name: ConnectionStrings__DefaultConnection
+          value: "Server=mssql-service;Database=YourDatabase;User Id=YourUsername;Password=YourPassword;"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "500m"
+          limits:
+            memory: "512Mi"
+            cpu: "1"

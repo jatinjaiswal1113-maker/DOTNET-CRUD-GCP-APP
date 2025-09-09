@@ -1,0 +1,43 @@
+version: '3.8'
+
+services:
+  # Database Service (Microsoft SQL Server)
+  db:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    container_name: mssql_db
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=yourStrong(!)Password123
+      - MSSQL_PID=Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+
+  # Backend API Service - Port changed to 8088
+  api:
+    build:
+      context: ./src/Api
+      dockerfile: Dockerfile
+    container_name: backend_api
+    ports:
+      - "8088:80"
+    environment:
+      - ConnectionStrings__DefaultConnection=Server=db,1433;Database=UsersDB;User Id=sa;Password=yourStrong(!)Password123
+    depends_on:
+      - db
+
+  # Frontend WebUI Service - Port changed to 8089
+  webui:
+    build:
+      context: ./src/Webui
+      dockerfile: Dockerfile
+    container_name: frontend_webui
+    ports:
+      - "8089:80"
+    depends_on:
+      - api
+
+# Define a named volume for persisting database data
+volumes:
+  mssql_data:

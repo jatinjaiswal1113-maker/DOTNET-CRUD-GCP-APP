@@ -1,0 +1,35 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.api
+    ports:
+      - "5000:80"
+    environment:
+      - ConnectionStrings__DefaultConnection=Server=mssql;Database=YourDatabase;User Id=sa;Password=YourPassword;
+    depends_on:
+      - mssql
+
+  webui:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.webui
+    ports:
+      - "5001:80"
+    depends_on:
+      - api
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server
+    environment:
+      - SA_PASSWORD=YourPassword
+      - ACCEPT_EULA=Y
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+
+volumes:
+  mssql-data:
