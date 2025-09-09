@@ -1,31 +1,28 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: dotnet-crud-api
-  labels:
-    app: dotnet-crud-api
+  name: api-deployment
+  namespace: dotnet-crud-app
 spec:
-  replicas: 3
+  replicas: 1 # Start with 1, can be scaled later
   selector:
     matchLabels:
-      app: dotnet-crud-api
+      app: api
   template:
     metadata:
       labels:
-        app: dotnet-crud-api
+        app: api
     spec:
       containers:
-      - name: dotnet-crud-api
-        image: gcr.io/YOUR_PROJECT_ID/dotnet-crud-api:latest
+      - name: backend-api
+        # IMPORTANT: Jenkins will replace this image path
+        image: us-central1-docker.pkg.dev/YOUR_PROJECT_ID/YOUR_REPO/dotnet-api:latest
         ports:
         - containerPort: 80
         env:
         - name: ConnectionStrings__DefaultConnection
-          value: "Server=mssql-service;Database=YourDatabase;User Id=YourUsername;Password=YourPassword;"
-        resources:
-          requests:
-            memory: "256Mi"
-            cpu: "500m"
-          limits:
-            memory: "512Mi"
-            cpu: "1"
+          valueFrom:
+            secretKeyRef:
+              name: mssql-secrets      # The name of the secret we will create
+              key: connection-string  # The key inside that secret
+

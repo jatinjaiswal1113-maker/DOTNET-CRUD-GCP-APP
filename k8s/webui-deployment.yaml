@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: webui-deployment
+  namespace: dotnet-crud-app
   labels:
     app: webui
 spec:

@@ -1,0 +1,101 @@
+pipeline {
+    agent any
+
+    environment {
+        // --- CONFIGURATION: Update these values for your project ---
+        PROJECT_ID = 'iron-handler-471307-u7' // Your GCP Project ID
+        GCR_REPO = 'gcp-practice-images'      // Your Artifact Registry repo name
+        CLUSTER_NAME = 'jenkins-cluster'      // Your existing GKE Cluster name
+        CLUSTER_ZONE = 'us-central1-a'        // The zone of your GKE cluster
+        K8S_NAMESPACE = 'dotnet-crud-app'     // The new namespace we created
+
+        // --- Image Paths (Do not change unless you rename the services) ---
+        GCR_PATH_API = "us-central1-docker.pkg.dev/${PROJECT_ID}/${GCR_REPO}/dotnet-api"
+        GCR_PATH_WEBUI = "us-central1-docker.pkg.dev/${PROJECT_ID}/${GCR_REPO}/dotnet-webui"
+    }
+
+    stages {
+        stage('Checkout Code') {
+            steps {
+                // This assumes your new project is also on GitHub. Update the URL.
+                git branch: 'main', credentialsId: 'github-pat', url: 'https://github.com/jatinjaiswal1113-maker/DOTNET-CRUD-GCP-APP.git'
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                script {
+                    echo "Building API and WebUI images..."
+                    // Correctly points to the sub-project directories
+                    sh "docker build -t ${GCR_PATH_API}:${env.BUILD_NUMBER} ./src/Api"
+                    sh "docker build -t ${GCR_PATH_WEBUI}:${env.BUILD_NUMBER} ./src/Webui"
+                }
+            }
+        }
+
+        stage('Push Docker Images to Artifact Registry') {
+            steps {
+                withCredentials([file(credentialsId: 'jenkins-gke-sa', variable: 'GCP_KEY_FILE')]) {
+                    sh '''
+                    echo "Activating Google Cloud Service Account..."
+                    gcloud auth activate-service-account --key-file=${GCP_KEY_FILE}
+                    gcloud config set project ${PROJECT_ID}
+
+                    echo "Configuring Docker to use gcloud as a credential helper..."
+                    gcloud auth configure-docker us-central1-docker.pkg.dev -q
+
+                    echo "Pushing images with tag ${BUILD_NUMBER}..."
+                    docker push ${GCR_PATH_API}:${BUILD_NUMBER}
+                    docker push ${GCR_PATH_WEBUI}:${BUILD_NUMBER}
+
+                    echo "Tagging and pushing 'latest' versions..."
+                    docker tag ${GCR_PATH_API}:${BUILD_NUMBER} ${GCR_PATH_API}:latest
+                    docker tag ${GCR_PATH_WEBUI}:${BUILD_NUMBER} ${GCR_PATH_WEBUI}:latest
+                    docker push ${GCR_PATH_API}:latest
+                    docker push ${GCR_PATH_WEBUI}:latest
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                withCredentials([file(credentialsId: 'jenkins-gke-sa', variable: 'GCP_KEY_FILE')]) {
+                    sh '''#!/bin/bash
+                    echo "Activating Google Cloud Service Account for GKE..."
+                    gcloud auth activate-service-account --key-file=${GCP_KEY_FILE}
+
+                    echo "Fetching GKE cluster credentials..."
+                    gcloud container clusters get-credentials ${CLUSTER_NAME} --zone ${CLUSTER_ZONE} --project ${PROJECT_ID}
+
+                    echo "Updating Kubernetes deployment YAMLs with the latest image tags..."
+                    # Use sed to replace the placeholder image tags with the 'latest' tag
+                    sed -i "s|image: .*dotnet-api:.*|image: ${GCR_PATH_API}:latest|g" ./k8s/api-deployment.yaml
+                    sed -i "s|image: .*dotnet-webui:.*|image: ${GCR_PATH_WEBUI}:latest|g" ./k8s/webui-deployment.yaml
+
+                    echo "Applying Kubernetes manifests to the '${K8S_NAMESPACE}' namespace..."
+                    # Apply all YAML files and specify the namespace for each command
+                    kubectl apply -f ./k8s/api-deployment.yaml -n ${K8S_NAMESPACE}
+                    kubectl apply -f ./k8s/api-service.yaml -n ${K8S_NAMESPACE}
+                    kubectl apply -f ./k8s/webui-deployment.yaml -n ${K8S_NAMESPACE}
+                    kubectl apply -f ./k8s/webui-service.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Restarting deployments to apply changes..."
+                    kubectl rollout restart deployment/api-deployment -n ${K8S_NAMESPACE}
+                    kubectl rollout restart deployment/webui-deployment -n ${K8S_NAMESPACE}
+
+                    echo "---------------------------------------"
+                    echo "Waiting for WebUI to get a public IP..."
+                    sleep 30 # Give the LoadBalancer a moment to provision
+                    WEBUI_IP=$(kubectl get services webui-service -n ${K8S_NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+                    echo "---------------------------------------"
+                    echo "Deployment Complete!"
+                    echo "Frontend (WebUI) URL: http://${WEBUI_IP}"
+                    echo "---------------------------------------"
+                    '''
+                }
+            }
+        }
+    }
+}
+
